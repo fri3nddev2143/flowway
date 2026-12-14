@@ -1,0 +1,171 @@
+{
+  "version": 2,
+  "tune": [
+    {
+      "name": "aurora",
+      "ops": [
+        {
+          "profiles": [
+            "Domain TLS",
+            "IP TLS"
+          ],
+          "drop_contains": "blob=stun2"
+        }
+      ]
+    },
+    {
+      "name": "drift",
+      "ops": [
+        {
+          "profiles": [
+            "Domain TLS",
+            "IP TLS"
+          ],
+          "find": "fakedsplit:tcp_ts",
+          "replace": "fakedsplit:pos=1,sld+1,midsld+1:tcp_ts"
+        }
+      ]
+    },
+    {
+      "name": "ember",
+      "ops": [
+        {
+          "profiles": [
+            "Domain TLS",
+            "IP TLS"
+          ],
+          "find": "blob=tls_google2:tcp_ts=-600000:repeats=6",
+          "replace": "blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=6"
+        }
+      ]
+    },
+    {
+      "name": "tide",
+      "ops": [
+        {
+          "profiles": [
+            "Domain TLS",
+            "IP TLS"
+          ],
+          "find": "repeats=6",
+          "replace": "repeats=11"
+        }
+      ]
+    }
+  ],
+  "mods": [
+    {
+      "id": "arma",
+      "name": "Arma (Reforger и Arma 3)",
+      "desc": "Сайты Bohemia и Reforger Workshop. Моды Arma 3 качаются через Steam: включите ещё мод «Steam».",
+      "game_filter": true,
+      "domains": [
+        "armaplatform.com",
+        "bistudio.com",
+        "bohemia.net",
+        "arma3.com"
+      ]
+    },
+    {
+      "id": "squad",
+      "name": "Squad",
+      "desc": "Сайт и сервисы Offworld Industries, игровой сервис Epic. Нужен ещё мод «Steam».",
+      "game_filter": true,
+      "domains": [
+        "joinsquad.com",
+        "offworldindustries.com",
+        "epicgames.dev"
+      ]
+    },
+    {
+      "id": "swtor",
+      "name": "Star Wars: The Old Republic",
+      "desc": "Сайт, патчер и сервисы SWTOR (BioWare / EA).",
+      "game_filter": true,
+      "domains": [
+        "swtor.com",
+        "bioware.com",
+        "ea.com",
+        "akamaihd.net"
+      ]
+    },
+    {
+      "id": "steam",
+      "name": "Steam и Workshop",
+      "desc": "Магазин, сообщество и загрузка модов из Steam Workshop.",
+      "game_filter": false,
+      "domains": [
+        "steampowered.com",
+        "steamcommunity.com",
+        "steamstatic.com",
+        "steamcontent.com",
+        "steamserver.net",
+        "akamaihd.net"
+      ]
+    },
+    {
+      "id": "epic",
+      "name": "Epic Games и Fortnite",
+      "desc": "Лаунчер Epic, Fortnite, Unreal Engine.",
+      "game_filter": true,
+      "domains": [
+        "epicgames.com",
+        "epicgames.dev",
+        "unrealengine.com",
+        "fortnite.com"
+      ]
+    },
+    {
+      "id": "battlenet",
+      "name": "Battle.net (Blizzard)",
+      "desc": "Лаунчер и сервисы Blizzard.",
+      "game_filter": true,
+      "domains": [
+        "battle.net",
+        "blizzard.com"
+      ]
+    },
+    {
+      "id": "ea",
+      "name": "EA App",
+      "desc": "Лаунчер и аккаунты EA.",
+      "game_filter": true,
+      "domains": [
+        "ea.com",
+        "origin.com",
+        "easports.com"
+      ]
+    },
+    {
+      "id": "ubisoft",
+      "name": "Ubisoft Connect",
+      "desc": "Лаунчер и сервисы Ubisoft.",
+      "game_filter": true,
+      "domains": [
+        "ubisoft.com",
+        "ubi.com"
+      ]
+    },
+    {
+      "id": "minecraft",
+      "name": "Minecraft",
+      "desc": "Лаунчер, сервисы и аккаунты Mojang.",
+      "game_filter": false,
+      "domains": [
+        "minecraft.net",
+        "mojang.com",
+        "minecraftservices.com"
+      ]
+    },
+    {
+      "id": "soundcloud",
+      "name": "SoundCloud",
+      "desc": "Сайт и CDN.",
+      "game_filter": false,
+      "domains": [
+        "soundcloud.com",
+        "sndcdn.com"
+      ]
+    }
+  ]
+}
