@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Flowway Support</title>
+  <style>
+    :root {
+      --bg: #faf9ff;
+      --surface: rgba(255, 255, 255, 0.92);
+      --border: rgba(139, 92, 246, 0.14);
+      --text: #1e1b4b;
+      --muted: #6b688a;
+      --purple: #7c3aed;
+      --purple-soft: #ede9fe;
+      --grad: linear-gradient(135deg, #5cb8ff 0%, #818cf8 50%, #a855f7 100%);
+      --shadow: 0 12px 32px -10px rgba(124, 58, 237, 0.18);
+      --radius: 22px;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow-x: hidden;
+      padding: 18px 16px 34px;
+    }
+
+    /* Мягкие анимированные сферы на фоне */
+    .orb {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(60px);
+      opacity: 0.42;
+      z-index: 0;
+      pointer-events: none;
+      animation: floatOrb 10s ease-in-out infinite alternate;
+    }
+    .orb-1 {
+      width: 220px; height: 220px;
+      top: -60px; left: -50px;
+      background: #93c5fd;
+    }
+    .orb-2 {
+      width: 260px; height: 260px;
+      bottom: -80px; right: -60px;
+      background: #c4b5fd;
+      animation-delay: -4s;
+    }
+    @keyframes floatOrb {
+      from { transform: translate(0, 0) scale(1); }
+      to   { transform: translate(18px, 24px) scale(1.08); }
+    }
+
+    .container {
+      position: relative;
+      z-index: 1;
+      max-width: 460px;
+      margin: 0 auto;
+    }
+
+    /* Шапка с логотипом */
+    .header {
+      text-align: center;
+      padding: 8px 0 18px;
+      animation: fadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .logo-wrap {
+      width: 82px;
+      height: 82px;
+      margin: 0 auto 12px;
+      border-radius: 26px;
+      background: #ffffff;
+      box-shadow: 0 14px 34px -8px rgba(129, 140, 248, 0.35), 0 0 0 1px rgba(139, 92, 246, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: gentleFloat 3.6s ease-in-out infinite;
+    }
+    @keyframes gentleFloat {
+      0%, 100% { transform: translateY(0px); }
+      50%      { transform: translateY(-5px); }
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      background: var(--grad);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand-sub {
+      margin: 4px 0 0;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* Переключатель вкладок */
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: rgba(237, 233, 254, 0.7);
+      padding: 5px;
+      border-radius: 16px;
+      margin-bottom: 16px;
+      animation: fadeUp 0.6s 0.06s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 600;
+      padding: 10px 12px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.25s ease;
+    }
+    .tab-btn.active {
+      background: #ffffff;
+      color: var(--purple);
+      box-shadow: 0 4px 12px rgba(124, 58, 237, 0.14);
+    }
+
+    /* Карточка */
+    .card {
+      background: var(--surface);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+      animation: fadeUp 0.65s 0.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .section-label {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 0 0 10px;
+    }
+
+    /* Чипы категорий */
+    .cat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .cat-chip {
+      border: 1.5px solid rgba(139, 92, 246, 0.16);
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 11px 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .cat-chip.full { grid-column: span 2; justify-content: center; }
+    .cat-chip.selected {
+      border-color: var(--purple);
+      background: linear-gradient(135deg, rgba(92, 184, 255, 0.12), rgba(168, 85, 247, 0.14));
+      color: var(--purple);
+      transform: scale(1.015);
+      box-shadow: 0 6px 16px -6px rgba(124, 58, 237, 0.28);
+    }
+
+    /* Поле ввода */
+    textarea {
+      width: 100%;
+      min-height: 118px;
+      border: 1.5px solid rgba(139, 92, 246, 0.18);
+      border-radius: 16px;
+      padding: 13px 14px;
+      font-family: inherit;
+      font-size: 14.5px;
+      line-height: 1.45;
+      color: var(--text);
+      background: #ffffff;
+      resize: none;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    textarea:focus {
+      border-color: var(--purple);
+      box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.1);
+    }
+
+    .media-hint {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 10px 0 16px;
+      padding: 10px 12px;
+      border-radius: 13px;
+      background: rgba(237, 233, 254, 0.55);
+      font-size: 12.5px;
+      color: #4c1d95;
+      line-height: 1.35;
+    }
+
+    /* Кнопки */
+    .btn-primary {
+      width: 100%;
+      border: none;
+      border-radius: 16px;
+      padding: 14px 18px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #ffffff;
+      background: var(--grad);
+      box-shadow: 0 10px 24px -6px rgba(124, 58, 237, 0.45);
+      cursor: pointer;
+      transition: transform 0.15s ease, opacity 0.2s ease;
+    }
+    .btn-primary:active { transform: scale(0.98); }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .btn-ghost {
+      width: 100%;
+      margin-top: 10px;
+      border: 1.5px solid rgba(139, 92, 246, 0.22);
+      border-radius: 16px;
+      padding: 12px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--purple);
+      background: #ffffff;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .btn-ghost:active { background: var(--purple-soft); }
+
+    /* Карточка активного тикета */
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--purple-soft);
+      color: var(--purple);
+      font-size: 12.5px;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+    .pulse-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--purple);
+      animation: pulse 1.6s infinite;
+    }
+    @keyframes pulse {
+      0%   { box-shadow: 0 0 0 0 rgba(124, 58, 237, 0.55); }
+      70%  { box-shadow: 0 0 0 8px rgba(124, 58, 237, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(124, 58, 237, 0); }
+    }
+
+    .ticket-id {
+      font-size: 22px;
+      font-weight: 800;
+      margin: 0 0 6px;
+    }
+    .ticket-meta {
+      font-size: 13.5px;
+      color: var(--muted);
+      margin: 0 0 16px;
+      line-height: 1.5;
+    }
+
+    /* FAQ Аккордеон */
+    .faq-item {
+      border-bottom: 1px solid rgba(139, 92, 246, 0.12);
+      padding: 12px 0;
+    }
+    .faq-item:last-child { border-bottom: none; padding-bottom: 2px; }
+    .faq-q {
+      width: 100%;
+      border: none;
+      background: none;
+      padding: 0;
+      text-align: left;
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--text);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+    }
+    .faq-a {
+      max-height: 0;
+      overflow: hidden;
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--muted);
+      transition: max-height 0.28s ease, margin-top 0.28s ease;
+    }
+    .faq-item.open .faq-a { max-height: 220px; margin-top: 8px; }
+    .faq-arrow { transition: transform 0.25s ease; color: var(--purple); }
+    .faq-item.open .faq-arrow { transform: rotate(180deg); }
+
+    /* Экран успеха */
+    .success-box { text-align: center; padding: 12px 4px; }
+    .check-circle {
+      width: 64px; height: 64px;
+      margin: 0 auto 14px;
+      border-radius: 50%;
+      background: var(--grad);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 30px;
+      box-shadow: 0 12px 26px -6px rgba(124, 58, 237, 0.45);
+      animation: popIn 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    }
+    @keyframes popIn {
+      from { transform: scale(0.5); opacity: 0; }
+      to   { transform: scale(1); opacity: 1; }
+    }
+
+    .toast {
+      margin-top: 12px;
+      padding: 10px 13px;
+      border-radius: 12px;
+      background: #fee2e2;
+      color: #991b1b;
+      font-size: 13px;
+      font-weight: 600;
+      display: none;
+    }
+
+    .footer {
+      text-align: center;
+      margin-top: 18px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .hidden { display: none !important; }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(14px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+
+  <div class="container">
+    <div class="header">
+      <div class="logo-wrap">
+        <!-- Фирменный значок Flowway (облако + стрелка в фирменном градиенте) -->
+        <svg width="56" height="40" viewBox="0 0 120 80" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Flowway">
+          <defs>
+            <linearGradient id="fwGrad" x1="18" y1="56" x2="102" y2="34" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#60B8FF" />
+              <stop offset="52%" stop-color="#818CF8" />
+              <stop offset="100%" stop-color="#AF7EFF" />
+            </linearGradient>
+          </defs>
+          <path d="M 75 34 C 73 16, 44 15, 39 31 C 22 31, 18 57, 38 58 C 50 59, 55 46, 72 46 L 96 46"
+                stroke="url(#fwGrad)" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M 84 34 L 98 46 L 84 58"
+                stroke="url(#fwGrad)" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </div>
+      <h1 class="brand-title">Flowway</h1>
+      <p class="brand-sub">Заботливая и анонимная поддержка</p>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" id="tabTicket" onclick="switchTab('ticket')">Обращение</button>
+      <button class="tab-btn" id="tabFaq" onclick="switchTab('faq')">Частые вопросы</button>
+    </div>
+
+    <!-- Вкладка 1: Форма / Активный тикет -->
+    <div id="viewTicket" class="card">
+      <div id="stateLoading" style="text-align:center; padding: 28px 0; color: var(--muted); font-size:14px;">
+        Загружаем статус…
+      </div>
+
+      <!-- Форма нового обращения -->
+      <div id="stateForm" class="hidden">
+        <p class="section-label">Выберите тему</p>
+        <div class="cat-grid">
+          <button type="button" class="cat-chip selected" data-cat="bug">🐛 Ошибка</button>
+          <button type="button" class="cat-chip" data-cat="subscription">🔑 Подписка</button>
+          <button type="button" class="cat-chip" data-cat="billing">💳 Оплата</button>
+          <button type="button" class="cat-chip" data-cat="idea">💡 Идея</button>
+          <button type="button" class="cat-chip full" data-cat="other">💬 Другой вопрос</button>
+        </div>
+
+        <p class="section-label">Опишите вопрос</p>
+        <textarea id="msgInput" placeholder="Расскажите, что случилось — мы внимательно прочитаем и поможем…"></textarea>
+
+        <div class="media-hint">
+          <span>🎙</span>
+          <span>Хотите отправить <b>кружок, голосовое, фото или видео</b>? После создания просто дошлите их в чат с ботом.</span>
+        </div>
+
+        <button class="btn-primary" id="submitBtn" onclick="submitTicket()">Отправить обращение</button>
+        <div class="toast" id="errorToast"></div>
+      </div>
+
+      <!-- Активный тикет -->
+      <div id="stateActive" class="hidden">
+        <div class="status-badge"><span class="pulse-dot"></span><span id="activeStatusText">В работе</span></div>
+        <h2 class="ticket-id" id="activeId">#FW-1001</h2>
+        <p class="ticket-meta" id="activeMeta"></p>
+        <button class="btn-primary" onclick="closeAppToChat()">💬 Продолжить в чате (медиа / голос)</button>
+        <button class="btn-ghost" id="closeTicketBtn" onclick="closeActiveTicket()">✅ Вопрос решён — закрыть</button>
+      </div>
+
+      <!-- Успешно отправлено -->
+      <div id="stateSuccess" class="hidden success-box">
+        <div class="check-circle">✓</div>
+        <h2 class="ticket-id" id="successId">Обращение создано</h2>
+        <p class="ticket-meta">Мы уже получили ваш вопрос и скоро ответим в чате с ботом. Вы можете закрыть это окно и дослать фото, видео или голосовое.</p>
+        <button class="btn-primary" onclick="closeAppToChat()">Перейти в чат</button>
+      </div>
+    </div>
+
+    <!-- Вкладка 2: FAQ -->
+    <div id="viewFaq" class="card hidden">
+      <p class="section-label">Ответы на популярные вопросы</p>
+      <div id="faqList"></div>
+    </div>
+
+    <div class="footer">🔒 Анонимно и защищено · Flowway Support</div>
+  </div>
+
+  <script>
+    let tg = null;
+    // Telegram Desktop can start without waiting for the external SDK.
+    let initData = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData") || "";
+    function nativeEvent(eventType) {
+      try {
+        if (window.TelegramWebviewProxy?.postEvent) window.TelegramWebviewProxy.postEvent(eventType, '""');
+        else if (window.external?.notify) window.external.notify(JSON.stringify({eventType, eventData:""}));
+        else if (parent !== window) parent.postMessage(JSON.stringify({eventType,eventData:""}),"*");
+      } catch {}
+    }
+    function connectSDK() {
+      tg = window.Telegram?.WebApp;
+      if (!tg) return;
+      if (!initData && tg.initData) {
+        initData = tg.initData;
+        loadStatus();
+      }
+      try {
+        tg.ready();
+        tg.expand();
+        tg.setHeaderColor?.("#faf9ff");
+        tg.setBackgroundColor?.("#faf9ff");
+      } catch {}
+    }
+    let selectedCategory = "bug";
+
+    document.querySelectorAll(".cat-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".cat-chip").forEach((b) => b.classList.remove("selected"));
+        btn.classList.add("selected");
+        selectedCategory = btn.dataset.cat;
+        if (tg?.HapticFeedback) tg.HapticFeedback.selectionChanged();
+      });
+    });
+
+    function switchTab(tab) {
+      document.getElementById("tabTicket").classList.toggle("active", tab === "ticket");
+      document.getElementById("tabFaq").classList.toggle("active", tab === "faq");
+      document.getElementById("viewTicket").classList.toggle("hidden", tab !== "ticket");
+      document.getElementById("viewFaq").classList.toggle("hidden", tab !== "faq");
+      if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred("light");
+    }
+
+    function showState(id) {
+      ["stateLoading", "stateForm", "stateActive", "stateSuccess"].forEach((s) => {
+        document.getElementById(s).classList.toggle("hidden", s !== id);
+      });
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("errorToast");
+      el.textContent = msg;
+      el.style.display = "block";
+      if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred("error");
+    }
+
+    function renderFaq(items) {
+      const wrap = document.getElementById("faqList");
+      wrap.innerHTML = items.map((item, i) => `
+        <div class="faq-item" id="faq-${i}">
+          <button class="faq-q" onclick="document.getElementById('faq-${i}').classList.toggle('open')">
+            <span>${item.q}</span>
+            <span class="faq-arrow">▾</span>
+          </button>
+          <div class="faq-a">${item.a}</div>
+        </div>
+      `).join("");
+    }
+
+    function renderActiveTicket(ticket) {
+      document.getElementById("activeId").textContent = "#" + ticket.id;
+      document.getElementById("activeStatusText").textContent =
+        ticket.status === "answered" ? "Есть ответ специалиста" : "Ожидает ответа";
+      document.getElementById("activeMeta").textContent =
+        "Тема: " + ticket.categoryLabel + ". Все новые сообщения, голосовые и файлы в чате с ботом автоматически добавляются в этот диалог.";
+      showState("stateActive");
+    }
+
+    async function loadStatus() {
+      if (!initData) {
+        renderFaq([
+          { q: "Как быстро отвечает поддержка?", a: "Обычно в течение 15–30 минут прямо в Telegram." },
+          { q: "Не активируется ключ подписки?", a: "Выберите тему «🔑 Подписка» — мы быстро проверим ключ и поможем." }
+        ]);
+        showState("stateForm");
+        return;
+      }
+
+      try {
+        const res = await fetch("/support/api/status", {
+          signal: AbortSignal.timeout(6500),
+          headers: { "X-Telegram-Init-Data": initData }
+        });
+        const data = await res.json();
+        if (data.faq) renderFaq(data.faq);
+        if (data.ok && data.ticket) {
+          renderActiveTicket(data.ticket);
+        } else {
+          showState("stateForm");
+        }
+      } catch {
+        showState("stateForm");
+      }
+    }
+
+    async function submitTicket() {
+      const toast = document.getElementById("errorToast");
+      toast.style.display = "none";
+
+      const message = document.getElementById("msgInput").value.trim();
+      if (message.length < 3) {
+        showError("Пожалуйста, напишите пару слов о вашем вопросе.");
+        return;
+      }
+      if (!initData) {
+        showError("Откройте это мини-приложение внутри Telegram-бота.");
+        return;
+      }
+
+      const btn = document.getElementById("submitBtn");
+      btn.disabled = true;
+      btn.textContent = "Отправляем…";
+
+      try {
+        const res = await fetch("/support/api/ticket", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Telegram-Init-Data": initData
+          },
+          body: JSON.stringify({ category: selectedCategory, message })
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          showError(data.error || "Не удалось отправить обращение.");
+          btn.disabled = false;
+          btn.textContent = "Отправить обращение";
+          return;
+        }
+
+        if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+        document.getElementById("successId").textContent = "Обращение #" + data.ticket.id;
+        showState("stateSuccess");
+      } catch {
+        showError("Ошибка сети. Попробуйте ещё раз.");
+        btn.disabled = false;
+        btn.textContent = "Отправить обращение";
+      }
+    }
+
+    async function closeActiveTicket() {
+      const btn = document.getElementById("closeTicketBtn");
+      btn.disabled = true;
+      btn.textContent = "Закрываем…";
+      try {
+        const res = await fetch("/support/api/close", {
+          method: "POST",
+          headers: { "X-Telegram-Init-Data": initData }
+        });
+        const data = await res.json();
+        if (data.ok) {
+          if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+          showState("stateForm");
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✅ Вопрос решён — закрыть";
+      }
+    }
+
+    function closeAppToChat() {
+      if (tg) tg.close(); else nativeEvent("web_app_close");
+    }
+
+    nativeEvent("web_app_ready");
+    loadStatus();
+    const sdk = document.createElement("script");
+    sdk.async = true;
+    sdk.onload = connectSDK;
+    sdk.src = "./telegram-web-app.js";
+    document.head.append(sdk);
+  </script>
+</body>
+</html>

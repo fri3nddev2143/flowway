@@ -1,0 +1,16 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flowway · Покупка Авроры и мои заказы</title><link rel="icon" type="image/svg+xml" sizes="any" href="/flowway.svg"><link rel="stylesheet" href="/desk.css"><script src="/checkout.js" defer></script>
+<body><main class="small">
+<header><a class="brand" aria-label="На главную Flowway" href="/"><svg viewBox="0 0 48 30" width="42" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M31 12C29 1 14 1 12 11C-1 12 3 33 17 24Q25 16 32 16H44M37 9L44 16L37 23"/></svg> flowway</a><span id="mode">Оформление Авроры</span></header>
+<nav class="line tabs" aria-label="Заказы"><button id="buyTab" aria-pressed="true">Покупка</button><button id="ownedTab" aria-pressed="false">Мои покупки</button></nav>
+<section class="glass" id="purchases" hidden><small>FLOWWAY · ПОКУПКИ</small><h1>Мои покупки</h1><p>Заказы сохраняются в этом браузере. Сохраните код заказа, чтобы восстановить ключ на другом устройстве или после очистки браузера.</p><div id="items"></div><div id="recoverHere"></div><button id="forget" class="link" hidden>Очистить историю в этом браузере</button></section>
+<section class="glass" id="shop"><small>ПОДПИСКА FLOWWAY</small><h1>Аврора ✦</h1><p>Жидкое стекло, темы и обои, умные профили по сети, статистика подбора и защищённый VPN.</p>
+<form novalidate id="order"><div id="terms" class="line"><button type="button" data-m="1" aria-pressed="true">Месяц</button><button type="button" data-m="6" aria-pressed="false">Полгода</button><button type="button" data-m="12" aria-pressed="false">Год</button></div>
+<h2 id="price">149 ₽</h2><label>Код установки из Flowway<input required id="device" pattern="[a-fA-F0-9]{32}" placeholder="Откройте в приложении: Тариф → Ввести ключ"></label>
+<div class="line"><input id="promoIn" placeholder="Промокод" maxlength="24" autocomplete="off"><button type="button" class="ghost" id="promoBtn">Применить</button></div>
+<small id="promoInfo"></small>
+<button id="payBtn">Перейти к оплате</button></form>
+<details><summary>Восстановить покупку по коду заказа</summary><form novalidate id="restore"><input id="receipt" required placeholder="Код заказа (64 символа)" aria-label="Код заказа" pattern="[a-fA-F0-9]{64}"><button>Проверить заказ</button></form></details></section>
+<section id="result" class="glass" hidden></section>
+<p>Оплата проходит на защищённой странице RollyPay. Автоматических списаний нет. <a href="/terms.html">Соглашение</a> · <a href="/refund.html">Возвраты</a></p>
+<dialog class="glass"><div id="content"></div><form method="dialog"><button class="ghost">Закрыть</button></form></dialog><div id="notice" role="status" hidden></div></main></body></html>

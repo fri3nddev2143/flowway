@@ -1,0 +1,1 @@
+{"version":1,"include":["/support/api/*","/release.json","/promo","/pair","/order","/status","/callback","/redeem","/vpn","/restore","/iphone","/subscription/*","/access","/admin","/desk/*"],"exclude":[]}
