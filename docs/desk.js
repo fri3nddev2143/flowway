@@ -214,7 +214,7 @@ if($('#order')){
       },''));
   };
 }else{
-  const labels={pause:'Приостановить VPN',resume:'Возобновить VPN',sync:'Синхронизация VPN',recover:'Получить ключ',revoke:'Отозвать доступ',issue:'Выдать ключ',unlink:'Отвязать',iphone:'Ссылка iPhone',pair:'Привязка устройства',promo_new:'Создан промокод',promo_del:'Удалён промокод',promo_use:'Активирован промокод'};
+  const labels={pause:'Приостановить VPN',resume:'Возобновить VPN',sync:'Синхронизация VPN',recover:'Получить ключ',revoke:'Отозвать доступ',issue:'Выдать ключ',unlink:'Отвязать',iphone:'Ссылка iPhone',pair:'Привязка устройства',bonus:'Массовый бонус',promo_new:'Создан промокод',promo_del:'Удалён промокод',promo_use:'Активирован промокод'};
   let data,nonce,previous,activeFilter='all';
   $('.units').onchange=()=>play('pick');
   if($('#filters')){
@@ -308,14 +308,32 @@ if($('#order')){
     const bulk=$('#bulkBar');
     if(bulk){
       bulk.replaceChildren();
+      let hasBulk=false;
+      const primaryActive=data.rows.filter(r=>!r.parent&&r.exp>now&&!r.paused).length;
+      if(!data.demo&&!data.bonusDone&&primaryActive>0){
+        hasBulk=true;
+        bulk.append(button('🎁 Начислить +7 дней всем активным ('+primaryActive+')',async()=>{
+          const ok=await new Promise(resolve=>{
+            const yes=button('Начислить +7 дней',()=>dialog.close('bonus'));
+            dialog.returnValue='';
+            dialog.addEventListener('close',()=>resolve(dialog.returnValue==='bonus'),{once:true});
+            modal(el('h2','Новогодний бонус +7 дней'),el('p','Продлит все действующие подписки ('+primaryActive+' осн. + парные устройства) на 7 дней и синхронизирует VPN-панель. Повторно начислить этот же бонус нельзя.'),yes);
+          });
+          if(!ok)return;
+          const r=await post('desk/bonus',{term:'7d',bonusId:'ny2027_7d'});
+          notice('Начислено +7 дней: '+r.credited+' подп. (парных: '+r.pairedUpdated+', VPN: '+r.synced+(r.dirty?' · ошибок: '+r.dirty:'')+')');
+          await refresh();
+        },''));
+      }
       if(!data.demo&&data.h1&&dirtyCnt>0){
-        bulk.hidden=false;
+        hasBulk=true;
         bulk.append(button('Синхронизировать все ошибки VPN ('+dirtyCnt+')',async()=>{
           const r=await post('desk/sync_dirty');
           notice('Синхронизировано: '+r.fixed+(r.failed?' · осталось ошибок: '+r.failed:''));
           await refresh();
-        },''));
-      }else{bulk.hidden=true;}
+        },'ghost'));
+      }
+      bulk.hidden=!hasBulk;
     }
     $('#journal').replaceChildren(...data.actions.map(a=>el('article',date(a.at)+' · '+(labels[a.kind]||a.kind)+' · '+a.device)));
     renderPromos();

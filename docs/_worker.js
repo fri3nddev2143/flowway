@@ -923,13 +923,63 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
           }
         }
         rows.sort((a, b) => b.exp - a.exp);
-        const [stats, actions, pCodes] = await Promise.all([
+        const [stats, actions, pCodes, nyBonus] = await Promise.all([
           kvGet(kv, 'meta:stats', { sales: 0, total: 0 }),
           kvGet(kv, 'meta:actions', []),
-          kvGet(kv, 'meta:promos', [])
+          kvGet(kv, 'meta:promos', []),
+          kvGet(kv, 'bonus:ny2027_7d', null)
         ]);
         const promos = (await Promise.all(pCodes.slice(0, 100).map((c) => kvGet(kv, 'promo:' + c)))).filter(Boolean);
-        return send(200, { rows, stats, demo: false, h1: h1On, actions: actions.slice(0, 20), promos });
+        return send(200, { rows, stats, demo: false, h1: h1On, actions: actions.slice(0, 20), promos, bonusDone: !!nyBonus });
+      }
+      if (pathname === '/desk/bonus') {
+        const term = String(data.term || '7d').trim();
+        const bonusId = String(data.bonusId || 'ny2027_7d').trim();
+        if (!/^[1-9]\d{0,2}(d|m|h)$/.test(term) || !/^[A-Za-z0-9_-]{3,40}$/.test(bonusId)) return send(400);
+        const prior = await kvGet(kv, 'bonus:' + bonusId);
+        if (prior) return send(409, { error: 'Этот бонус уже был начислен', prior });
+        const keys = await loadKeys(env);
+        if (!keys) return send(503, { error: 'FW_KEY missing' });
+        const ids = await kvGet(kv, 'meta:devices', []);
+        const now = Date.now();
+        let credited = 0, pairedUpdated = 0, synced = 0, dirty = 0, skipped = 0;
+        const primaries = [];
+        for (let i = 0; i < ids.length; i += 25) {
+          const chunk = await Promise.all(ids.slice(i, i + 25).map((id) => kvGet(kv, 'dev:' + id)));
+          for (const r of chunk) {
+            if (!r || r.parent || r.revokedAt || r.paused) { skipped++; continue; }
+            const effExp = Math.max(r.exp || 0, env.H1_MANUAL_KEYS === '1' ? (r.manual_exp || 0) : 0);
+            if (!(effExp > now)) { skipped++; continue; }
+            primaries.push(r);
+          }
+        }
+        for (const r of primaries) {
+          const base = Math.max(now, r.exp || 0, r.manual_exp || 0);
+          const newExp = expiration(term, base);
+          const token = await issueToken(keys, r.device, newExp);
+          r.exp = newExp;
+          r.token = token;
+          r.tokens = [...new Set([...(r.tokens || []), token])].slice(-20);
+          if (h1On && r.h1_uuid) r.h1_dirty = true;
+          await saveDevice(kv, r);
+          credited++;
+          for (const childId of (r.linked || [])) {
+            const ch = await getDevice(kv, childId);
+            if (ch && ch.parent === r.device && newExp > (ch.exp || 0)) {
+              ch.exp = newExp;
+              await saveDevice(kv, ch);
+              pairedUpdated++;
+            }
+          }
+          if (h1On && r.h1_uuid) {
+            const res = await h1Sync(env, kv, r, fetcher);
+            if (res.h1_dirty) dirty++; else synced++;
+          }
+        }
+        const summary = { at: now, term, bonusId, credited, pairedUpdated, synced, dirty, skipped };
+        await kvPut(kv, 'bonus:' + bonusId, summary);
+        await logAction(kv, 'bonus', `${bonusId}:+${term}:${credited}`);
+        return send(200, summary);
       }
       if (pathname === '/desk/sync_dirty') {
         if (!h1On) return send(409);
