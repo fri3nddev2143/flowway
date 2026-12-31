@@ -10,7 +10,8 @@
 <div class="line"><input id="promoIn" placeholder="Промокод" maxlength="24" autocomplete="off"><button type="button" class="ghost" id="promoBtn">Применить</button></div>
 <small id="promoInfo"></small>
 <button id="payBtn">Перейти к оплате</button></form>
-<details><summary>Восстановить покупку по коду заказа</summary><form novalidate id="restore"><input id="receipt" required placeholder="Код заказа (64 символа)" aria-label="Код заказа" pattern="[a-fA-F0-9]{64}"><button>Проверить заказ</button></form></details></section>
+<details><summary>Восстановить покупку по коду заказа</summary><form novalidate id="restore"><input id="receipt" required placeholder="Код заказа (64 символа)" aria-label="Код заказа" pattern="[a-fA-F0-9]{64}"><button>Проверить заказ</button></form></details>
+<details id="iosByKeyBox"><summary>Получить ссылку для iPhone по ключу fw-…</summary><p style="margin:6px 0 10px">Потеряли код заказа или покупали в приложении на ПК / Android? Вставьте действующий ключ Авроры <code>fw-…</code> — получите ссылку подписки VLESS для iPhone.</p><form novalidate id="iosByKey"><input id="iosToken" required placeholder="Ключ подписки fw-…" aria-label="Ключ подписки fw-…" autocomplete="off" spellcheck="false"><button>Получить ссылку для iPhone</button></form></details></section>
 <section id="result" class="glass" hidden></section>
 <p>Оплата проходит на защищённой странице RollyPay. Автоматических списаний нет. <a href="/terms.html">Соглашение</a> · <a href="/refund.html">Возвраты</a></p>
 <dialog class="glass"><div id="content"></div><form method="dialog"><button class="ghost">Закрыть</button></form></dialog><div id="notice" role="status" hidden></div></main></body></html>

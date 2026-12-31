@@ -189,6 +189,7 @@ $('#promoBtn').onclick = async () => {
 
 const library = $('#purchases'), shop = $('#shop'), out = $('#result'), list = $('#items');
 const restoreDetails = $('#restore').closest('details');
+const iosKeyDetails = $('#iosByKeyBox');
 
 function stopPoll() { clearTimeout(pollId); pollId = null; }
 
@@ -223,7 +224,7 @@ function showResult(data, secret) {
       el('span', '✧ ✦ ✧', 'spark'),
       el('h2', data.gift ? 'Подарочный ключ Авроры готов' : 'Ключ Авроры готов'),
       el('p', 'Действует до ' + fmtDate(data.exp) + '. Вставьте ключ в приложении: «Тариф → Ввести ключ».'),
-      ...(secret&&!data.test?[iphoneLink(secret)]:[]),
+      ...(secret && !data.test ? [iphoneLink(secret)] : (!data.test && data.token ? [iphoneLink(null, data.token)] : [])),
       copyBox(data.token, 'Скопировать ключ'),
       button('Проверить активацию', async () => {
         const r = await post('access', { token: data.token, device: data.device });
@@ -326,7 +327,7 @@ async function loadOrders() {
     head.append(el('b', title), el('small', statusText, active || row.state === 'pending' ? '' : 'danger'));
     const info = row.exp ? 'Установка · …' + row.device.slice(-8) + '\nСрок ключа до ' + fmtDate(row.exp) : 'Установка · …' + (row.device || '').slice(-8);
     card.append(head, el('strong', Number(row.amount || 0).toLocaleString('ru-RU') + ' ₽'), el('p', info));
-    if(active && row.secret)card.append(iphoneLink(row.secret));
+    if (active && (row.secret || row.token)) card.append(iphoneLink(row.secret || null, row.token || null));
     if (active && row.token) {
       card.append(button('Показать ключ', () => {
         const extra = row.secret ? [el('small', 'Код заказа'), copyBox(row.secret, 'Скопировать код заказа')] : [];
@@ -340,11 +341,19 @@ async function loadOrders() {
   list.replaceChildren(...cards);
 }
 
-function iphoneLink(secret){
+function showIphoneModal(url) {
+  modal(
+    el('h2', 'Аврора на iPhone'),
+    el('p', 'В VPN-клиенте с поддержкой VLESS выберите добавление подписки по URL. Вставьте ссылку, обновите список и выберите сервер.'),
+    copyBox(url, 'Скопировать ссылку'),
+    el('small', 'Ссылка даёт доступ к VPN. Не пересылайте её другим людям. Действует лимит устройств подписки.')
+  );
+}
+function iphoneLink(secret, token = null){
   return button('Получить ссылку для iPhone',async()=>{
-    const result=await post('iphone',{secret});
-    modal(el('h2','Аврора на iPhone'),el('p','В VPN-клиенте с поддержкой VLESS выберите добавление подписки по URL. Вставьте ссылку, обновите список и выберите сервер.'),
-      copyBox(result.url,'Скопировать ссылку'),el('small','Ссылка даёт доступ к VPN. Не пересылайте её другим людям. Действует лимит устройств подписки.'));
+    const payload = secret ? { secret } : { token };
+    const result=await post('iphone', payload);
+    showIphoneModal(result.url);
   },'');
 }
 function showTab() {
@@ -355,7 +364,7 @@ function showTab() {
   out.replaceChildren();
   $('#buyTab').setAttribute('aria-pressed', String(!historyOpen));
   $('#ownedTab').setAttribute('aria-pressed', String(historyOpen));
-  (historyOpen ? $('#recoverHere') : shop).append(restoreDetails);
+  (historyOpen ? $('#recoverHere') : shop).append(restoreDetails, iosKeyDetails);
   if (historyOpen) loadOrders();
 }
 
@@ -365,9 +374,14 @@ if(new URLSearchParams(location.search).get('platform')==='iphone'){
   localStorage.setItem('flowway.ios.device',input.value);
   input.closest('label').hidden=true;
   const box=el('article','','ticket');
-  box.append(el('h2','Аврора для iPhone'),el('p','После оплаты откройте «Мои покупки» и скопируйте ссылку в VPN-клиент с поддержкой подписок VLESS. Приложение Flowway для iOS планируется позже.'),
-    button('Уже оплатил · Мои покупки',()=>goTab(true)));
+  box.append(
+    el('h2','Аврора для iPhone'),
+    el('p','После оплаты откройте «Мои покупки» и скопируйте ссылку в VPN-клиент с поддержкой подписок VLESS. Если подписка уже куплена в приложении ПК или Android — нажмите «Получить по ключу fw-…» ниже.'),
+    button('Уже оплатил · Мои покупки',()=>goTab(true)),
+    button('Получить по ключу fw-…',()=>{ iosKeyDetails.open=true; iosKeyDetails.scrollIntoView({behavior:'smooth',block:'center'}); $('#iosToken')?.focus(); })
+  );
   shop.prepend(box);
+  iosKeyDetails.open = true;
 }
 $('#ownedTab').onclick = () => goTab(true);
 $('#buyTab').onclick = () => goTab(false);
@@ -413,6 +427,27 @@ $('#restore').onsubmit = async (e) => {
     const data = await post('status', { secret });
     $('#receipt').value = '';
     showResult(data, secret);
+  } catch (err) {
+    notice(err.message || String(err), true);
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$('#iosByKey').onsubmit = async (e) => {
+  e.preventDefault();
+  const token = $('#iosToken').value.trim();
+  if (!/^fw-[A-Za-z0-9_-]{128}$/.test(token)) {
+    notice('Вставьте полный ключ Авроры (начинается с fw-, 131 символ)', true);
+    $('#iosToken').focus();
+    return;
+  }
+  const btn = $('#iosByKey button');
+  btn.disabled = true;
+  try {
+    const res = await post('iphone', { token });
+    $('#iosToken').value = '';
+    showIphoneModal(res.url);
   } catch (err) {
     notice(err.message || String(err), true);
   } finally {

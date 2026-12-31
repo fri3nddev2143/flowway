@@ -214,18 +214,49 @@ if($('#order')){
       },''));
   };
 }else{
-  const labels={pause:'Приостановить VPN',resume:'Возобновить VPN',sync:'Синхронизация VPN',recover:'Получить ключ',revoke:'Отозвать доступ',issue:'Выдать ключ',promo_new:'Создан промокод',promo_del:'Удалён промокод',promo_use:'Активирован промокод'};
-  let data,nonce,previous;
+  const labels={pause:'Приостановить VPN',resume:'Возобновить VPN',sync:'Синхронизация VPN',recover:'Получить ключ',revoke:'Отозвать доступ',issue:'Выдать ключ',unlink:'Отвязать',iphone:'Ссылка iPhone',pair:'Привязка устройства',promo_new:'Создан промокод',promo_del:'Удалён промокод',promo_use:'Активирован промокод'};
+  let data,nonce,previous,activeFilter='all';
   $('.units').onchange=()=>play('pick');
+  if($('#filters')){
+    $('#filters').addEventListener('click',e=>{
+      const b=e.target.closest('[data-flt]');
+      if(!b)return;
+      activeFilter=b.dataset.flt;
+      for(const btn of $('#filters').querySelectorAll('[data-flt]'))btn.setAttribute('aria-pressed',String(btn===b));
+      play('pick');
+      render();
+    });
+  }
+  function confirmUnlink(device){
+    return new Promise(resolve=>{
+      const yes=button('Отвязать устройство',()=>dialog.close('unlink'),'red');
+      dialog.returnValue='';
+      dialog.addEventListener('close',()=>resolve(dialog.returnValue==='unlink'),{once:true});
+      modal(el('h2','Отвязать парное устройство?'),el('p','Ключ этого второго устройства перестанет работать, а основная подписка останется активной и освободит слот привязки.'),el('code',device),yes);
+      $('dialog form button').focus();
+    });
+  }
   function render(){
     const box=$('#rows');box.replaceChildren();
-    for(const row of data.rows.filter(r=>r.device.includes($('#search').value.trim().toLowerCase()))){
-      const {device,exp,paused,sync}=row,card=el('article','');
+    const q=$('#search').value.trim().toLowerCase();
+    const now=Date.now();
+    const filtered=data.rows.filter(r=>{
+      const matchText=!q||r.device.includes(q)||(r.parent&&r.parent.includes(q))||(r.linked||[]).some(id=>id.includes(q));
+      if(!matchText)return false;
+      if(activeFilter==='active')return r.exp>now&&!r.paused;
+      if(activeFilter==='paused')return r.paused;
+      if(activeFilter==='dirty')return !!(r.sync&&(r.sync.dirty||r.sync.list_err));
+      if(activeFilter==='paired')return !!(r.parent||(r.linked&&r.linked.length));
+      return true;
+    });
+    for(const row of filtered){
+      const {device,exp,paused,sync,parent,linked}=row,card=el('article','');
       const vpn=paused?'на паузе':data.demo?'демо':!data.h1?'не подключён':!sync?'нет данных':sync.dirty?(sync.err?'ошибка ('+sync.err+')':'синхронизация'):sync.list_err?'ошибка списка ('+sync.list_err+')':'синхронизирован';
-      card.append(el('b',device),el('p',(exp>Date.now()?'До ':'Истекла ')+date(exp)+' · VPN '+vpn));
+      const rel=parent?' · привязано к …'+parent.slice(-8):(linked&&linked.length?' · парных: '+linked.length+' ('+linked.map(x=>'…'+x.slice(-6)).join(', ')+')':'');
+      card.append(el('b',device),el('p',(exp>now?'До ':'Истекла ')+date(exp)+' · VPN '+vpn+rel));
       const bar=el('div','','line');
-      bar.append(button('Продлить',()=>{clearHint($('#device'));$('#device').value=device;$('#qty').focus()}));
-      if(exp>Date.now()||sync?.dirty){
+      bar.append(button('Продлить',()=>{clearHint($('#device'));$('#device').value=parent||device;$('#qty').focus()}));
+      if(exp>now||sync?.dirty){
         if(!data.demo&&data.h1){
           bar.append(button('Повторить VPN',async()=>{
             const r=await post('desk/sync',{device});
@@ -233,7 +264,21 @@ if($('#order')){
             await refresh();
           }));
         }
-        for(const kind of exp>Date.now()?['recover',paused?'resume':'pause','revoke']:[]){
+        if(!data.demo&&data.h1&&exp>now&&!paused){
+          bar.append(button('iPhone',async()=>{
+            const r=await post('desk/iphone',{device});
+            modal(el('h2','Ссылка для iPhone'),el('p','Действует до '+date(r.exp)+'. Вставьте URL в VLESS-клиент на iPhone.'),copy(r.url,'Скопировать ссылку'));
+          }));
+        }
+        if(parent){
+          bar.append(button('Отвязать',async()=>{
+            if(!(await confirmUnlink(device)))return;
+            const r=await post('desk/unlink',{device});
+            notice(r.pending?'Отвязано (повторите VPN-синхронизацию)':'Устройство отвязано');
+            await refresh();
+          },'ghost danger'));
+        }
+        for(const kind of exp>now?['recover',paused?'resume':'pause','revoke']:[]){
           if(!data.demo&&!data.h1&&['pause','resume'].includes(kind))continue;
           bar.append(button(labels[kind],async()=>{
             if(kind==='revoke'&&!(await confirmRevoke(device)))return;
@@ -244,7 +289,7 @@ if($('#order')){
       }
       card.append(bar);box.append(card);
     }
-    if(!box.childElementCount)box.append(el('p','Подписок пока нет или код не найден.'));
+    if(!box.childElementCount)box.append(el('p','Подписок пока нет или ничего не найдено по фильтру.'));
   }
   function showKey(r){modal(el('h2',data.demo?'Тестовый ключ':'Ключ Авроры'),el('p','До '+date(r.exp)),copy(r.token,'Скопировать ключ'))}
   async function refresh(){
@@ -252,9 +297,25 @@ if($('#order')){
     $('#mode').textContent=data.demo?'Демо · VPN симулируется':'Рабочая база';
     if(!$('#login').hidden)play('done');
     $('#login').hidden=true;$('#board').hidden=false;
+    const now=Date.now();
+    const activeCnt=data.rows.filter(r=>r.exp>now&&!r.paused).length;
+    const dirtyCnt=data.rows.filter(r=>r.sync&&r.sync.dirty).length;
+    const pausedCnt=data.rows.filter(r=>r.paused).length;
     $('#stats').replaceChildren();
-    for(const [k,v] of [['Активны',data.rows.filter(r=>r.exp>Date.now()).length],['Покупки',data.stats.sales],['Сумма заказов',data.stats.total+' ₽']]){
+    for(const [k,v] of [['Активны',activeCnt],['Пауза / Ошибки VPN',pausedCnt+' / '+dirtyCnt],['Покупки',data.stats.sales],['Сумма заказов',data.stats.total+' ₽']]){
       const card=el('div',k,'glass');card.append(el('strong',v));$('#stats').append(card);
+    }
+    const bulk=$('#bulkBar');
+    if(bulk){
+      bulk.replaceChildren();
+      if(!data.demo&&data.h1&&dirtyCnt>0){
+        bulk.hidden=false;
+        bulk.append(button('Синхронизировать все ошибки VPN ('+dirtyCnt+')',async()=>{
+          const r=await post('desk/sync_dirty');
+          notice('Синхронизировано: '+r.fixed+(r.failed?' · осталось ошибок: '+r.failed:''));
+          await refresh();
+        },''));
+      }else{bulk.hidden=true;}
     }
     $('#journal').replaceChildren(...data.actions.map(a=>el('article',date(a.at)+' · '+(labels[a.kind]||a.kind)+' · '+a.device)));
     renderPromos();

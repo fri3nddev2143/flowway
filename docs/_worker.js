@@ -16,23 +16,35 @@ const ADMIN_HTML = `<!doctype html><html lang="ru"><meta charset="utf-8"><meta n
 <div class="line"><input required id="pCode" placeholder="Код, напр. OPEN3" pattern="[A-Za-z0-9_-]{3,24}" style="text-transform:uppercase"><select id="pKind" aria-label="Тип"><option value="gift">Подписка (подарок)</option><option value="discount">Скидка (%)</option></select></div>
 <div class="line"><input required id="pVal" placeholder="Срок (напр. 3d, 1m) или %" value="3d"><input type="number" inputmode="numeric" id="pMax" min="0" max="100000" value="100" placeholder="Лимит (0 = ∞)" aria-label="Лимит активаций"><button>Создать</button></div>
 </form><div id="promoRows"></div></section>
-<section class="glass"><input id="search" placeholder="Найти по коду установки" aria-label="Поиск"><div id="rows"></div></section>
+<section class="glass"><div class="line" style="margin-bottom:10px;flex-wrap:wrap"><input id="search" placeholder="Найти по коду установки или связке" aria-label="Поиск" style="flex:1;min-width:200px"><div id="filters" class="line" style="gap:6px;flex-wrap:wrap"><button type="button" class="ghost" data-flt="all" aria-pressed="true">Все</button><button type="button" class="ghost" data-flt="active" aria-pressed="false">Активные</button><button type="button" class="ghost" data-flt="paused" aria-pressed="false">На паузе</button><button type="button" class="ghost" data-flt="dirty" aria-pressed="false">Ошибки VPN</button><button type="button" class="ghost" data-flt="paired" aria-pressed="false">Парные</button></div></div><div id="bulkBar" hidden style="margin-bottom:10px"></div><div id="rows"></div></section>
 <details class="glass"><summary>Последние действия</summary><div id="journal"></div></details></section>
 <dialog class="glass"><div id="content"></div><form method="dialog"><button class="ghost">Закрыть</button></form></dialog><div id="notice" role="status" hidden></div></main></body></html>`;
 
 const te = new TextEncoder(), td = new TextDecoder();
 const validDevice = (s) => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s);
 const validRestoreSecret = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
+const validIpLit = (s) => typeof s === 'string' && /^[0-9a-fA-F:.]{3,45}$/.test(s);
 const clientIp = (request, test = false) => {
   const cf = (request.headers.get('cf-connecting-ip') || '').split(',')[0].trim();
   if (cf) return cf;
   return test ? ((request.headers.get('x-forwarded-for') || 'local').split(',')[0].trim() || 'local') : 'local';
 };
+async function resolveClientIp(request, env, test = false) {
+  const secret = String(env?.MIRROR_SECRET || '').trim();
+  if (secret.length >= 16) {
+    const key = request.headers.get('x-mirror-key') || '';
+    const realIp = (request.headers.get('x-real-client-ip') || '').split(',')[0].trim();
+    if (key && validIpLit(realIp) && (await safeEqual(key, secret))) {
+      return realIp;
+    }
+  }
+  return clientIp(request, test);
+}
 
-// Sliding-window KV rate limiter (ignores spoofable X-Forwarded-For in live mode)
-async function rateLimit(kv, request, bucket, limit, windowSec, test = false) {
+// Sliding-window KV rate limiter (uses X-Real-Client-IP ONLY when authenticated by MIRROR_SECRET)
+async function rateLimit(kv, request, bucket, limit, windowSec, test = false, env = null) {
   try {
-    const ip = clientIp(request, test);
+    const ip = env ? await resolveClientIp(request, env, test) : clientIp(request, test);
     const slot = Math.floor(Date.now() / (windowSec * 1000));
     const key = `rl:${bucket}:${ip}:${slot}`;
     const cur = Number(await kv.get(key) || 0);
@@ -573,6 +585,13 @@ async function settleOrder(env, kv, order, test, fetcher = fetch) {
     rec.tokens = [...new Set([...(rec.tokens || []), token])].slice(-20);
     if (current.restore_hash && !rec.restore_hash) rec.restore_hash = current.restore_hash;
     await saveDevice(kv, rec);
+    for (const childId of (rec.linked || [])) {
+      const ch = await getDevice(kv, childId);
+      if (ch.parent === rec.device && exp > (ch.exp || 0)) {
+        ch.exp = exp;
+        await saveDevice(kv, ch);
+      }
+    }
     await bumpStats(kv, current.months, current.amount);
   }
   current.prev_exp = prevExp;
@@ -600,6 +619,28 @@ async function activePurchase(kv,order){
   if(rec.token!==order.token&&!rec.tokens?.includes(order.token))return null;
   if(await kv.get('rev:'+await sha256Hex(order.token))||await kv.get('blk:'+tokenSerial(order.token)))return null;
   return rec;
+}
+async function activeDeviceToken(env, kv, token) {
+  if (typeof token !== 'string' || !/^fw-[A-Za-z0-9_-]{128}$/.test(token)) return null;
+  const keys = await loadKeys(env);
+  if (!keys) return null;
+  const parsed = await verifyToken(keys, token);
+  if (!parsed || !validDevice(parsed.device)) return null;
+  const [rev, blk, rec] = await Promise.all([
+    kv.get('rev:' + await sha256Hex(token)),
+    kv.get('blk:' + parsed.serial),
+    getDevice(kv, parsed.device)
+  ]);
+  if (rev || blk || rec.paused) return null;
+  const owns = rec.token === token || (rec.tokens || []).includes(token);
+  if (!owns) return null;
+  const primary = rec.parent ? await getDevice(kv, rec.parent) : rec;
+  if (rec.parent && !(primary.linked || []).includes(rec.device)) return null;
+  if (primary.paused) return null;
+  const effExp = Math.max(primary.exp || 0, env.H1_MANUAL_KEYS === '1' ? (primary.manual_exp || 0) : 0);
+  if (!(effExp > Date.now())) return null;
+  if (primary.revokedAt && !(primary.exp > 0) && !(env.H1_MANUAL_KEYS === '1' && primary.manual_exp > Date.now())) return null;
+  return primary;
 }
 // ---- Main Handler ----
 export async function handleRequest(request, env, ctx, fetcher = fetch) {
@@ -694,10 +735,15 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
     const kv=env.BILLING_KV;
     if(request.method!=='GET'||!kv||env.FW_MODE!=='live'||!h1Enabled(env,false)||!/^\/subscription\/[a-f0-9]{64}$/.test(pathname))return reply(404);
     try{
-      if(!await rateLimit(kv,request,'ios-feed',30,60,false))return reply(429);
-      const id=await kv.get('ios:'+await sha256Hex(pathname.slice(14)));
-      const order=id&&await kvGet(kv,'ord:'+id);
-      const rec=await activePurchase(kv,order);
+      if(!await rateLimit(kv,request,'ios-feed',30,60,false,env))return reply(429);
+      const val=await kv.get('ios:'+await sha256Hex(pathname.slice(14)));
+      let rec=null;
+      if(typeof val==='string'&&val.startsWith('tok:')){
+        rec=await activeDeviceToken(env,kv,val.slice(4));
+      }else if(val){
+        const order=await kvGet(kv,'ord:'+val);
+        rec=await activePurchase(kv,order);
+      }
       if(!rec)return reply(403);
       const result=await h1List(env,kv,rec,fetcher);
       const links=result.servers.map(s=>s.link).filter(s=>/^vless:\/\/[^\r\n]+$/.test(s));
@@ -746,8 +792,16 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
   try {
     if(pathname==='/iphone'){
       if(test||!h1Enabled(env,test))return send(503);
-      if(!await rateLimit(kv,request,'ios',10,60,test))return send(429);
-      if(typeof data.secret!=='string'||!/^[a-f0-9]{64}$/.test(data.secret))return send(403);
+      if(!await rateLimit(kv,request,'ios',10,60,test,env))return send(429);
+      if(typeof data.token==='string'&&/^fw-[A-Za-z0-9_-]{128}$/.test(data.token)){
+        const rec=await activeDeviceToken(env,kv,data.token);
+        if(!rec)return send(403,{error:'Нужна действующая активная подписка Аврора'});
+        const key=await sha256Hex('flowway-ios-tok-v1:'+data.token);
+        const lookup='ios:'+await sha256Hex(key);
+        if(!await kv.get(lookup))await kv.put(lookup,'tok:'+data.token);
+        return send(200,{url:'https://flowway.pages.dev/subscription/'+key});
+      }
+      if(typeof data.secret!=='string'||!/^[a-f0-9]{64}$/.test(data.secret))return send(403,{error:'Введите код заказа (64 символа) или ключ подписки fw-…'});
       const id=await kv.get('sec:'+await sha256Hex(data.secret));
       const order=id&&await kvGet(kv,'ord:'+id);
       const rec=await activePurchase(kv,order);
@@ -759,7 +813,7 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
     }
     // ---- /access ----
     if (pathname === '/access') {
-      if (!(await rateLimit(kv, request, 'access', 45, 60, test))) return send(429);
+      if (!(await rateLimit(kv, request, 'access', 45, 60, test, env))) return send(429);
       const { device, token } = data;
       if (!validDevice(device) || typeof token !== 'string' || !/^fw-[\w-]{128}$/.test(token)) return send(400);
       const ser = tokenSerial(token);
@@ -770,22 +824,40 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
       ]);
       const parent = rec.parent ? await getDevice(kv, rec.parent) : null;
       const parentRevoked = !!(parent?.revokedAt && !(parent.exp > 0));
-      const revoked = !!(rev || blk || parentRevoked);
+      const parentUnlinked = !!(rec.parent && parent && !(parent.linked || []).includes(device));
+      const revoked = !!(rev || blk || parentRevoked || parentUnlinked);
       const owns = rec.token === token || (rec.tokens || []).includes(token);
-      const effExp = parent ? Math.max(rec.exp || 0, parent.exp || 0) : (rec.exp || 0);
+      const effExp = parent
+        ? Math.max(parent.exp || 0, env.H1_MANUAL_KEYS === '1' ? (parent.manual_exp || 0) : 0)
+        : Math.max(rec.exp || 0, env.H1_MANUAL_KEYS === '1' ? (rec.manual_exp || 0) : 0);
       const exp = owns && !revoked ? effExp : 0;
       const paused = !!(rec.paused || parent?.paused);
       const active = !revoked && !paused && owns && exp > Date.now();
+      let freshToken;
+      let dirtyRec = false;
       if (active && !rec.restore_hash && validRestoreSecret(data.restoreSecret)) {
         rec.restore_hash = await sha256Hex(data.restoreSecret);
-        await saveDevice(kv, rec);
+        dirtyRec = true;
       }
-      return send(200, { revoked, active, paused, exp });
+      // Auto-sync renewed/extended subscription token to paired PC & Android clients
+      if (active && !test) {
+        const keys = await loadKeys(env);
+        const parsed = keys ? await verifyToken(keys, token) : null;
+        if (keys && parsed && parsed.device === device && exp > parsed.exp + 1000) {
+          freshToken = await issueToken(keys, device, exp);
+          rec.exp = exp;
+          rec.token = freshToken;
+          rec.tokens = [...new Set([...(rec.tokens || []), freshToken])].slice(-20);
+          dirtyRec = true;
+        }
+      }
+      if (dirtyRec) await saveDevice(kv, rec);
+      return send(200, { revoked, active, paused, exp, ...(freshToken ? { token: freshToken } : {}) });
     }
 
     // ---- /restore (Restore active subscription after app uninstall on same Android/PC device) ----
     if (pathname === '/restore') {
-      if (!(await rateLimit(kv, request, 'restore', 10, 60, test))) return send(429, { error: 'Слишком много попыток, подождите минуту' });
+      if (!(await rateLimit(kv, request, 'restore', 10, 60, test, env))) return send(429, { error: 'Слишком много попыток, подождите минуту' });
       const { device } = data;
       if (test || !validDevice(device)) return send(400, { error: 'Некорректный код устройства' });
       const keys = await loadKeys(env);
@@ -835,25 +907,43 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
       const h1On = h1Enabled(env, test);
       if (pathname === '/desk/list') {
         const ids = await kvGet(kv, 'meta:devices', []);
+        const slice = ids.slice(0, 300);
         const rows = [];
-        for (const id of ids.slice(0, 300)) {
-          const r = await kvGet(kv, 'dev:' + id);
-          if (!r || (!(r.exp > 0) && !r.h1_dirty)) continue;
-          rows.push({
-            device: r.device, exp: r.exp, paused: !!r.paused,
-            sync: h1On ? { dirty: r.h1_dirty ? 1 : 0, attempts: r.h1_attempts || 0, err: r.h1_err || '', list_err: r.h1_list_err || '' } : null
-          });
+        for (let i = 0; i < slice.length; i += 25) {
+          const chunk = await Promise.all(slice.slice(i, i + 25).map((id) => kvGet(kv, 'dev:' + id)));
+          for (const r of chunk) {
+            if (!r || (!(r.exp > 0) && !r.h1_dirty)) continue;
+            rows.push({
+              device: r.device, exp: r.exp, paused: !!r.paused,
+              parent: r.parent || null,
+              linked: Array.isArray(r.linked) ? r.linked : [],
+              h1: !!r.h1_uuid,
+              sync: h1On ? { dirty: r.h1_dirty ? 1 : 0, attempts: r.h1_attempts || 0, err: r.h1_err || '', list_err: r.h1_list_err || '' } : null
+            });
+          }
         }
         rows.sort((a, b) => b.exp - a.exp);
-        const stats = await kvGet(kv, 'meta:stats', { sales: 0, total: 0 });
-        const actions = await kvGet(kv, 'meta:actions', []);
-        const pCodes = await kvGet(kv, 'meta:promos', []);
-        const promos = [];
-        for (const c of pCodes.slice(0, 100)) {
-          const p = await kvGet(kv, 'promo:' + c);
-          if (p) promos.push(p);
+        const [stats, actions, pCodes] = await Promise.all([
+          kvGet(kv, 'meta:stats', { sales: 0, total: 0 }),
+          kvGet(kv, 'meta:actions', []),
+          kvGet(kv, 'meta:promos', [])
+        ]);
+        const promos = (await Promise.all(pCodes.slice(0, 100).map((c) => kvGet(kv, 'promo:' + c)))).filter(Boolean);
+        return send(200, { rows, stats, demo: false, h1: h1On, actions: actions.slice(0, 20), promos });
+      }
+      if (pathname === '/desk/sync_dirty') {
+        if (!h1On) return send(409);
+        const ids = await kvGet(kv, 'meta:devices', []);
+        let fixed = 0, failed = 0;
+        for (const id of ids.slice(0, 200)) {
+          const r = await kvGet(kv, 'dev:' + id);
+          if (!r || !r.h1_dirty) continue;
+          const synced = await h1Sync(env, kv, r, fetcher);
+          if (synced.h1_dirty) failed++; else fixed++;
+          if (fixed + failed >= 20) break;
         }
-        return send(200, { rows, stats, demo: false, h1: h1On, actions: actions.slice(0, 12), promos });
+        await logAction(kv, 'sync', `dirty:${fixed}/${fixed + failed}`);
+        return send(200, { fixed, failed });
       }
       if (pathname === '/desk/promo') {
         const action = data.action || 'create';
@@ -889,10 +979,53 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
       const { device } = data;
       if (!validDevice(device)) return send(400);
       const kind = pathname.slice(6);
-      if (!['issue', 'pause', 'resume', 'revoke', 'recover', 'sync'].includes(kind)) return send(404);
+      if (!['issue', 'pause', 'resume', 'revoke', 'recover', 'sync', 'unlink', 'iphone'].includes(kind)) return send(404);
       let rec = await getDevice(kv, device);
-      if (kind !== 'issue' && !(kind==='sync' && rec.h1_dirty && rec.h1_uuid) && !(rec.exp > Date.now())) return send(409);
+      if (kind !== 'issue' && kind !== 'unlink' && !(kind==='sync' && rec.h1_dirty && rec.h1_uuid) && !(rec.exp > Date.now())) return send(409);
       let result = {};
+      if (kind === 'unlink') {
+        if (!rec.parent) return send(409, { error: 'Устройство не является привязанным' });
+        const parent = await getDevice(kv, rec.parent);
+        for (const t of [...new Set([...(rec.tokens || []), rec.token].filter(Boolean))]) {
+          const s = tokenSerial(t);
+          if (s) await kv.put('blk:' + s, '1');
+          await kv.put('rev:' + await sha256Hex(t), '1');
+        }
+        if (rec.h1_uuid === parent.h1_uuid) { rec.h1_uuid = null; rec.h1_dirty = false; }
+        parent.linked = (parent.linked || []).filter((id) => id !== device);
+        parent.h1_dirty = !!parent.h1_uuid;
+        rec.parent = null;
+        rec.revokedAt = Date.now();
+        rec.exp = 0; rec.manual_exp = 0; rec.token = null; rec.tokens = []; rec.paused = false;
+        await saveDevice(kv, rec);
+        await saveDevice(kv, parent);
+        await kv.delete('sub:' + device);
+        if (h1On && parent.h1_uuid && (await h1Sync(env, kv, parent, fetcher)).h1_dirty) result.pending = true;
+        await logAction(kv, 'unlink', device);
+        return send(200, { ok: true, ...result });
+      }
+      if (kind === 'iphone') {
+        if (!h1On) return send(409, { error: 'Панель VPN не подключена' });
+        const primary = rec.parent ? await getDevice(kv, rec.parent) : rec;
+        const effExp = Math.max(primary.exp || 0, env.H1_MANUAL_KEYS === '1' ? (primary.manual_exp || 0) : 0);
+        if (rec.paused || primary.paused || !(effExp > Date.now())) return send(409, { error: 'Подписка не активна или на паузе' });
+        const keys = await loadKeys(env);
+        if (!keys) return send(503, { error: 'FW_KEY missing' });
+        let tok = rec.token;
+        const parsedTok = tok ? await verifyToken(keys, tok) : null;
+        if (!parsedTok || parsedTok.device !== device || parsedTok.exp < effExp) {
+          tok = await issueToken(keys, device, effExp);
+          rec.token = tok;
+          rec.exp = effExp;
+          rec.tokens = [...new Set([...(rec.tokens || []), tok])].slice(-20);
+          await saveDevice(kv, rec);
+        }
+        const key = await sha256Hex('flowway-ios-tok-v1:' + tok);
+        const lookup = 'ios:' + await sha256Hex(key);
+        if (!(await kv.get(lookup))) await kv.put(lookup, 'tok:' + tok);
+        await logAction(kv, 'iphone', device);
+        return send(200, { url: 'https://flowway.pages.dev/subscription/' + key, exp: effExp });
+      }
       if (kind === 'sync') {
         if (!h1On) return send(409);
         rec = await h1Sync(env, kv, rec, fetcher);
@@ -922,11 +1055,35 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
         rec.exp = exp;
         rec.token = token;
         rec.tokens = [...new Set([...(rec.tokens || []), token])].slice(-20);
+        for (const childId of (rec.linked || [])) {
+          const ch = await getDevice(kv, childId);
+          if (ch.parent === device && exp > (ch.exp || 0)) {
+            ch.exp = exp;
+            await saveDevice(kv, ch);
+          }
+        }
         result = { token, exp };
         await kvPut(kv, 'grant:' + data.nonce, { device, token, exp });
       }
-      if (kind === 'recover') result = { exp: rec.exp, token: rec.token };
-      if (kind === 'pause') rec.paused = true;
+      if (kind === 'recover') {
+        const primary = rec.parent ? await getDevice(kv, rec.parent) : rec;
+        const effExp = Math.max(primary.exp || 0, rec.exp || 0, env.H1_MANUAL_KEYS === '1' ? (primary.manual_exp || 0) : 0);
+        let tok = rec.token;
+        const keys = await loadKeys(env);
+        const parsedTok = (keys && tok) ? await verifyToken(keys, tok) : null;
+        if (keys && effExp > Date.now() && (!parsedTok || parsedTok.device !== device || parsedTok.exp < effExp)) {
+          tok = await issueToken(keys, device, effExp);
+          rec.token = tok;
+          rec.exp = effExp;
+          rec.tokens = [...new Set([...(rec.tokens || []), tok])].slice(-20);
+        }
+        result = { exp: effExp, token: tok };
+      }
+      if (kind === 'pause') {
+        rec.paused = true;
+        await kv.delete('sub:' + device);
+        for (const childId of (rec.linked || [])) await kv.delete('sub:' + childId);
+      }
       if (kind === 'resume') rec.paused = false;
       if (kind === 'revoke') {
         for (const t of [...new Set([...(rec.tokens || []), rec.token].filter(Boolean))]) {
@@ -987,19 +1144,69 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
       if (['payment.refunded', 'refund_request.completed', 'payment.chargeback'].includes(data.event_type)) {
         if (order.state === 'refunded') return send(200);
         const wasPaid = order.state === 'paid';
-        if (order.token) {
-          const s = tokenSerial(order.token);
+        const refundedToken = order.token;
+        if (refundedToken) {
+          const s = tokenSerial(refundedToken);
           if (s) await kv.put('blk:' + s, '1');
-          await kv.put('rev:' + await sha256Hex(order.token), '1');
+          await kv.put('rev:' + await sha256Hex(refundedToken), '1');
         }
         order.state = 'refunded';
-        order.revoked = order.token ? await sha256Hex(order.token) : order.revoked || null;
+        order.revoked = refundedToken ? await sha256Hex(refundedToken) : order.revoked || null;
         order.token = null;
         await kvPut(kv, 'ord:' + order.id, order);
         if (wasPaid) {
           const rec = await getDevice(kv, order.device);
-          rec.exp = order.prev_exp || 0;
+          const nextExp = order.prev_exp || 0;
+          rec.exp = nextExp;
           rec.token = order.prev_token || null;
+          rec.tokens = (rec.tokens || []).filter((t) => t !== refundedToken);
+          if (nextExp <= Date.now()) {
+            rec.revokedAt = Date.now();
+            rec.manual_exp = 0;
+            rec.paused = false;
+          }
+          rec.h1_dirty = !!rec.h1_uuid;
+          await kv.delete('sub:' + order.device);
+          const keysForSync = nextExp > Date.now() ? await loadKeys(env) : null;
+          for (const childId of (rec.linked || [])) {
+            const ch = await getDevice(kv, childId);
+            if (ch.parent !== order.device) continue;
+            await kv.delete('sub:' + childId);
+            if (nextExp <= Date.now()) {
+              for (const t of [...new Set([...(ch.tokens || []), ch.token].filter(Boolean))]) {
+                const s = tokenSerial(t);
+                if (s) await kv.put('blk:' + s, '1');
+                await kv.put('rev:' + await sha256Hex(t), '1');
+              }
+              ch.parent = null;
+              ch.revokedAt = Date.now();
+              ch.exp = 0;
+              ch.manual_exp = 0;
+              ch.token = null;
+              ch.tokens = [];
+              ch.paused = false;
+              await saveDevice(kv, ch);
+            } else {
+              // Revoke child tokens that carried the refunded extended expiry
+              const kept = [];
+              for (const t of [...new Set([...(ch.tokens || []), ch.token].filter(Boolean))]) {
+                const p = keysForSync ? await verifyToken(keysForSync, t) : null;
+                if (p && p.exp > nextExp + 1000) {
+                  const s = tokenSerial(t);
+                  if (s) await kv.put('blk:' + s, '1');
+                  await kv.put('rev:' + await sha256Hex(t), '1');
+                } else {
+                  kept.push(t);
+                }
+              }
+              ch.exp = nextExp;
+              ch.tokens = kept;
+              ch.token = kept.at(-1) || (keysForSync ? await issueToken(keysForSync, childId, nextExp) : null);
+              if (ch.token && !ch.tokens.includes(ch.token)) ch.tokens.push(ch.token);
+              await saveDevice(kv, ch);
+            }
+          }
+          if (nextExp <= Date.now()) rec.linked = [];
           await saveDevice(kv, rec);
           if (h1Enabled(env, test)) await h1Sync(env, kv, rec, fetcher);
         }
@@ -1036,7 +1243,7 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
 
     // ---- /promo (Redeem gift promo or preview discount promo) ----
     if (pathname === '/promo') {
-      if (!(await rateLimit(kv, request, 'promo', 15, 60, test))) return send(429, { error: 'Слишком много запросов, подождите минуту' });
+      if (!(await rateLimit(kv, request, 'promo', 15, 60, test, env))) return send(429, { error: 'Слишком много запросов, подождите минуту' });
       const code = String(data.code || '').trim().toUpperCase();
       const { device, months } = data;
       if (!/^[A-Z0-9_-]{3,24}$/.test(code) || !validDevice(device)) return send(400, { error: 'Проверьте промокод и код установки' });
@@ -1056,25 +1263,41 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
       const keys = await loadKeys(env);
       if (!keys) return send(503, { error: 'Ключ подписи не настроен' });
       const rec = await getDevice(kv, device);
-      if (rec.paused) return send(403, { error: 'Доступ приостановлен' });
-      const exp = expiration(pr.term, Math.max(Date.now(), rec.exp || 0, env.H1_MANUAL_KEYS === '1' ? (rec.manual_exp || 0) : 0));
+      const primary = rec.parent ? await getDevice(kv, rec.parent) : rec;
+      if (await kv.get('puse:' + code + ':' + primary.device)) return send(409, { error: 'Этот промокод уже использован на этой подписке' });
+      if (rec.paused || primary.paused) return send(403, { error: 'Доступ приостановлен' });
+      const baseExp = Math.max(Date.now(), primary.exp || 0, rec.exp || 0, env.H1_MANUAL_KEYS === '1' ? Math.max(primary.manual_exp || 0, rec.manual_exp || 0) : 0);
+      const exp = expiration(pr.term, baseExp);
       const token = await issueToken(keys, device, exp);
       rec.exp = exp;
       rec.token = token;
       rec.tokens = [...new Set([...(rec.tokens || []), token])].slice(-20);
       if (!rec.restore_hash && validRestoreSecret(data.restoreSecret)) rec.restore_hash = await sha256Hex(data.restoreSecret);
       await saveDevice(kv, rec);
+      if (primary.device !== rec.device) {
+        primary.exp = exp;
+        await saveDevice(kv, primary);
+      }
+      for (const childId of (primary.linked || [])) {
+        if (childId === device) continue;
+        const ch = await getDevice(kv, childId);
+        if (ch.parent === primary.device && exp > (ch.exp || 0)) {
+          ch.exp = exp;
+          await saveDevice(kv, ch);
+        }
+      }
       pr.uses = (pr.uses || 0) + 1;
       await kvPut(kv, 'promo:' + code, pr);
       await kv.put('puse:' + code + ':' + device, '1');
+      if (primary.device !== device) await kv.put('puse:' + code + ':' + primary.device, '1');
       await logAction(kv, 'promo_use', device);
-      if (h1Enabled(env, test)) await h1Sync(env, kv, rec, fetcher);
+      if (h1Enabled(env, test)) await h1Sync(env, kv, primary, fetcher);
       return send(200, { kind: 'gift', code, term: pr.term, token, exp });
     }
 
     // ---- /redeem (Manual key exchange) ----
     if (pathname === '/redeem') {
-      if (!(await rateLimit(kv, request, 'redeem', 10, 60, test))) return send(429, { error: 'Слишком много попыток, подождите минуту' });
+      if (!(await rateLimit(kv, request, 'redeem', 10, 60, test, env))) return send(429, { error: 'Слишком много попыток, подождите минуту' });
       const { token, device } = data;
       if (test || typeof token !== 'string' || token.length > 2000 || !/^fw-m[\w-]+\.[\w-]+$/.test(token) || !validDevice(device)) return send(403);
       const keys = await loadKeys(env);
@@ -1104,7 +1327,7 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
 
     // ---- /pair (Link second device e.g. Android phone to an active PC Aurora subscription) ----
     if (pathname === '/pair') {
-      if (!(await rateLimit(kv, request, 'pair', 12, 60, test))) return send(429, { error: 'Слишком много попыток, подождите минуту' });
+      if (!(await rateLimit(kv, request, 'pair', 12, 60, test, env))) return send(429, { error: 'Слишком много попыток, подождите минуту' });
       const { device } = data;
       const source = String(data.source || data.token || data.secret || '').trim();
       if (test || !validDevice(device) || !source) return send(400, { error: 'Проверьте ключ Авроры или код заказа' });
@@ -1135,7 +1358,15 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
         return send(403, { error: 'Подписка не активна или приостановлена' });
       }
       if (device === primaryRec.device) {
-        const tok = primaryRec.token || await issueToken(keys, device, effExp);
+        let tok = primaryRec.token;
+        const parsedOwn = tok ? await verifyToken(keys, tok) : null;
+        if (!parsedOwn || parsedOwn.device !== device || parsedOwn.exp < effExp) {
+          tok = await issueToken(keys, device, effExp);
+          primaryRec.token = tok;
+          primaryRec.exp = effExp;
+          primaryRec.tokens = [...new Set([...(primaryRec.tokens || []), tok])].slice(-20);
+          await saveDevice(kv, primaryRec);
+        }
         return send(200, { token: tok, exp: effExp, paired: false });
       }
       const linked = Array.isArray(primaryRec.linked) ? [...primaryRec.linked] : [];
@@ -1149,8 +1380,14 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
         primaryRec.h1_dirty = true;
         await saveDevice(kv, primaryRec);
       }
-      const token = await issueToken(keys, device, effExp);
       const childRec = await getDevice(kv, device);
+      if (childRec.parent && childRec.parent !== primaryRec.device) {
+        const oldParent = await getDevice(kv, childRec.parent);
+        oldParent.linked = (oldParent.linked || []).filter((id) => id !== device);
+        oldParent.h1_dirty = !!oldParent.h1_uuid;
+        await saveDevice(kv, oldParent);
+      }
+      const token = await issueToken(keys, device, effExp);
       childRec.parent = primaryRec.device;
       childRec.exp = effExp;
       childRec.token = token;
@@ -1165,7 +1402,7 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
 
     // ---- /vpn (Per-device H1Cloud VLESS profiles) ----
     if (pathname === '/vpn') {
-      if (!(await rateLimit(kv, request, 'vpn', 30, 60, test))) return send(429, { error: 'Слишком много запросов, подождите минуту' });
+      if (!(await rateLimit(kv, request, 'vpn', 30, 60, test, env))) return send(429, { error: 'Слишком много запросов, подождите минуту' });
       const { device, token } = data;
       if (test || !validDevice(device) || typeof token !== 'string' || !/^fw-[A-Za-z0-9_-]{128}$/.test(token)) return send(403);
       const keys = await loadKeys(env);
@@ -1207,7 +1444,7 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
     let order = orderId ? await kvGet(kv, 'ord:' + orderId) : null;
 
     if (pathname === '/order') {
-      if (!(await rateLimit(kv, request, 'order', 12, 60, test))) return send(429, { error: 'Слишком много заказов, подождите минуту' });
+      if (!(await rateLimit(kv, request, 'order', 12, 60, test, env))) return send(429, { error: 'Слишком много заказов, подождите минуту' });
       let amount = PRICES.get(months);
       if (!amount || !validDevice(device)) return send(400);
       if (!env.RP_KEY || !env.RP_SECRET) return send(503, { error: 'RollyPay not configured' });
@@ -1247,7 +1484,7 @@ export async function handleRequest(request, env, ctx, fetcher = fetch) {
       if (order.device !== device || order.months !== months) return send(409);
     } else if (pathname !== '/status') {
       return send(404);
-    } else if (!(await rateLimit(kv, request, 'status', 45, 60, test))) {
+    } else if (!(await rateLimit(kv, request, 'status', 45, 60, test, env))) {
       return send(429, { error: 'Слишком много проверок статуса, подождите минуту' });
     }
 
